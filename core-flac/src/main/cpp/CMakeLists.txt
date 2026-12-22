@@ -25,7 +25,6 @@ FetchContent_Declare(
     flac
     URL https://github.com/xiph/flac/releases/download/1.4.3/flac-1.4.3.tar.xz
     URL_HASH SHA256=6c58e69cd22348f441b861092b825e591d0b822e106de6eb0ee4d05d27205b70
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
 FetchContent_MakeAvailable(flac)
 
