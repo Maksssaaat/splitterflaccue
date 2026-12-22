@@ -1,0 +1,4 @@
+-keep class com.splitter.flaccue.flac.FlacNative { *; }
+-keep class com.splitter.flaccue.flac.FlacMetadataNative { *; }
+-keep class com.splitter.flaccue.flac.NativeCueTrack { *; }
+-keep class com.splitter.flaccue.flac.NativeProgressCallback { *; }
