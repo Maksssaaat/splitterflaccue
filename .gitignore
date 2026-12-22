@@ -1,0 +1,28 @@
+# Gradle
+.gradle/
+build/
+**/build/
+local.properties
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+.DS_Store
+
+# NDK / CMake
+.cxx/
+**/obj/
+**/*.o
+**/*.so
+!**/jniLibs/**/*.so
+
+# Keystores / secrets
+*.jks
+*.keystore
+signing.properties
+
+# Temp / logs
+*.log
+*.tmp
+*.part
+captures/
