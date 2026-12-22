@@ -10,6 +10,39 @@ import com.splitter.flaccue.cue.PregapMode
 import com.splitter.flaccue.cue.TrackSplitSpec
 import com.splitter.flaccue.flac.CoverArt
 
+enum class ThemeMode {
+    SYSTEM,
+    LIGHT,
+    DARK
+}
+
+enum class AppLanguage(val tag: String?) {
+    SYSTEM(null),
+    RU("ru"),
+    EN("en")
+}
+
+data class AppPreferences(
+    val compressionLevel: Int = 5,
+    val filenameTemplate: String = FilenameTemplate.DEFAULT_TEMPLATE,
+    val pregapMode: PregapMode = PregapMode.APPEND_TO_PREVIOUS,
+    val saveHtoa: Boolean = true,
+    val encoding: CueEncoding = CueEncoding.AUTO,
+    val defaultOutputUri: String? = null,
+    val defaultOutputLabel: String? = null,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val dynamicColor: Boolean = true,
+    val language: AppLanguage = AppLanguage.SYSTEM
+) {
+    fun toSplitSettings(): SplitSettings = SplitSettings(
+        compressionLevel = compressionLevel,
+        filenameTemplate = filenameTemplate,
+        pregapMode = pregapMode,
+        saveHtoa = saveHtoa,
+        encoding = encoding
+    )
+}
+
 data class SplitSettings(
     val compressionLevel: Int = 5,
     val filenameTemplate: String = FilenameTemplate.DEFAULT_TEMPLATE,
@@ -31,6 +64,7 @@ data class DiscoveredAlbum(
     val issues: List<CueIssue>,
     val coverArt: CoverArt?,
     val coverSourceLabel: String?,
+    val sourceTotalBytes: Long = 0L,
     val selectedForBatch: Boolean = true
 ) {
     val displayTitle: String
@@ -42,6 +76,12 @@ data class DiscoveredAlbum(
     val isEmbedded: Boolean
         get() = cueSheet.isEmbedded
 
+    val primaryAudioInfo: AudioFileInfo?
+        get() = audioInfoByCueName.values.firstOrNull()
+
+    val totalDurationMs: Long
+        get() = tracks.sumOf { it.durationMs }
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is DiscoveredAlbum) return false
@@ -49,6 +89,7 @@ data class DiscoveredAlbum(
             folderUri == other.folderUri &&
             cueSheet == other.cueSheet &&
             tracks == other.tracks &&
+            sourceTotalBytes == other.sourceTotalBytes &&
             selectedForBatch == other.selectedForBatch
     }
 

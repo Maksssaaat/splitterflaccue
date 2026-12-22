@@ -152,6 +152,10 @@ class SafRepository(private val context: Context) {
                 else -> null
             }
 
+            val totalSourceBytes = sourceUris.values.sumOf { uri ->
+                DocumentFile.fromSingleUri(context, uri)?.length()?.coerceAtLeast(0L) ?: 0L
+            }
+
             albums += DiscoveredAlbum(
                 id = UUID.randomUUID().toString(),
                 folderUri = folder.uri,
@@ -164,7 +168,8 @@ class SafRepository(private val context: Context) {
                 tracks = splitPlan.tracks,
                 issues = issues,
                 coverArt = chosenCover,
-                coverSourceLabel = coverLabel
+                coverSourceLabel = coverLabel,
+                sourceTotalBytes = totalSourceBytes
             )
         }
 
@@ -218,7 +223,8 @@ class SafRepository(private val context: Context) {
                 tracks = splitPlan.tracks,
                 issues = splitPlan.issues,
                 coverArt = chosenCover,
-                coverSourceLabel = coverLabel
+                coverSourceLabel = coverLabel,
+                sourceTotalBytes = flacDoc.length().coerceAtLeast(0L)
             )
         }
 

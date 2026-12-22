@@ -3,20 +3,26 @@ package com.splitter.flaccue.ui
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.splitter.flaccue.cue.CueEncoding
 import com.splitter.flaccue.cue.PregapMode
 import com.splitter.flaccue.cue.TrackMetadata
+import com.splitter.flaccue.data.AppLanguage
+import com.splitter.flaccue.data.AppPreferences
 import com.splitter.flaccue.data.DiscoveredAlbum
 import com.splitter.flaccue.data.SafRepository
+import com.splitter.flaccue.data.SettingsDataStore
 import com.splitter.flaccue.data.SplitProgressState
 import com.splitter.flaccue.data.SplitSettings
+import com.splitter.flaccue.data.ThemeMode
 import com.splitter.flaccue.service.SplitCoordinator
 import com.splitter.flaccue.service.SplitForegroundService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -25,20 +31,25 @@ enum class AppScreen {
     PREVIEW,
     BATCH_QUEUE,
     PROGRESS,
-    RESULT
+    RESULT,
+    SETTINGS
 }
 
 data class MainUiState(
     val screen: AppScreen = AppScreen.FOLDER_SELECT,
+    val previousScreen: AppScreen = AppScreen.FOLDER_SELECT,
     val isScanning: Boolean = false,
     val scanError: String? = null,
     val sourceTreeUri: Uri? = null,
     val outputTreeUri: Uri? = null,
+    val outputTreeLabel: String? = null,
     val albums: List<DiscoveredAlbum> = emptyList(),
     val activeAlbumId: String? = null,
     val settings: SplitSettings = SplitSettings(),
+    val preferences: AppPreferences = AppPreferences(),
     val editingTrackId: String? = null,
-    val showAlbumTagEditor: Boolean = false
+    val showAlbumTagEditor: Boolean = false,
+    val splitParamsExpanded: Boolean = false
 ) {
     val activeAlbum: DiscoveredAlbum?
         get() = albums.firstOrNull { it.id == activeAlbumId } ?: albums.firstOrNull()
@@ -47,6 +58,7 @@ data class MainUiState(
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = SafRepository(application)
+    private val dataStore = SettingsDataStore(application)
 
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -54,6 +66,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val splitProgress: StateFlow<SplitProgressState> = SplitCoordinator.state
 
     init {
+        viewModelScope.launch {
+            val initial = dataStore.preferences.first()
+            _uiState.update { state ->
+                state.copy(
+                    preferences = initial,
+                    settings = initial.toSplitSettings(),
+                    outputTreeUri = initial.defaultOutputUri?.let { Uri.parse(it) },
+                    outputTreeLabel = initial.defaultOutputLabel
+                )
+            }
+            dataStore.preferences.collect { prefs ->
+                _uiState.update { state ->
+                    state.copy(preferences = prefs)
+                }
+            }
+        }
         viewModelScope.launch {
             SplitCoordinator.state.collect { progress ->
                 if (progress.isRunning) {
@@ -65,20 +93,90 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun openSettings() {
+        _uiState.update { state ->
+            if (state.screen == AppScreen.SETTINGS) state
+            else state.copy(previousScreen = state.screen, screen = AppScreen.SETTINGS)
+        }
+    }
+
+    fun closeSettings() {
+        _uiState.update { state ->
+            state.copy(screen = state.previousScreen)
+        }
+    }
+
+    fun toggleSplitParamsExpanded() {
+        _uiState.update { it.copy(splitParamsExpanded = !it.splitParamsExpanded) }
+    }
+
+    // --- Persisted Settings (DataStore) ---
+
+    fun setDefaultCompressionLevel(level: Int) {
+        val clamped = level.coerceIn(0, 8)
+        viewModelScope.launch { dataStore.setCompressionLevel(clamped) }
+        updateCompressionLevel(clamped)
+    }
+
+    fun setDefaultFilenameTemplate(template: String) {
+        viewModelScope.launch { dataStore.setFilenameTemplate(template) }
+        updateFilenameTemplate(template)
+    }
+
+    fun setDefaultPregapMode(mode: PregapMode) {
+        viewModelScope.launch { dataStore.setPregapMode(mode) }
+        updatePregapMode(mode)
+    }
+
+    fun setDefaultSaveHtoa(saveHtoa: Boolean) {
+        viewModelScope.launch { dataStore.setSaveHtoa(saveHtoa) }
+        updateSaveHtoa(saveHtoa)
+    }
+
+    fun setDefaultEncoding(encoding: CueEncoding) {
+        viewModelScope.launch { dataStore.setEncoding(encoding) }
+        updateEncoding(encoding)
+    }
+
+    fun setDefaultOutputFolder(uri: Uri?) {
+        val label = uri?.let {
+            persistReadWritePermission(it)
+            DocumentFile.fromTreeUri(getApplication(), it)?.name ?: it.lastPathSegment
+        }
+        viewModelScope.launch { dataStore.setDefaultOutputFolder(uri, label) }
+        _uiState.update { it.copy(outputTreeUri = uri, outputTreeLabel = label) }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { dataStore.setThemeMode(mode) }
+    }
+
+    fun setDynamicColor(enabled: Boolean) {
+        viewModelScope.launch { dataStore.setDynamicColor(enabled) }
+    }
+
+    fun setLanguage(language: AppLanguage) {
+        viewModelScope.launch { dataStore.setLanguage(language) }
+    }
+
+    // --- Folder Discovery & Session Settings ---
+
     fun onFolderSelected(uri: Uri, batchMode: Boolean) {
         persistReadWritePermission(uri)
+        val activeSettings = _uiState.value.preferences.toSplitSettings()
         _uiState.update {
             it.copy(
                 sourceTreeUri = uri,
                 isScanning = true,
-                scanError = null
+                scanError = null,
+                settings = activeSettings
             )
         }
         viewModelScope.launch {
             try {
                 val found = repository.scanFolder(
                     treeUri = uri,
-                    settings = _uiState.value.settings,
+                    settings = activeSettings,
                     recursive = batchMode
                 )
                 if (found.isEmpty()) {
@@ -121,7 +219,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onOutputFolderSelected(uri: Uri) {
         persistReadWritePermission(uri)
-        _uiState.update { it.copy(outputTreeUri = uri) }
+        val label = DocumentFile.fromTreeUri(getApplication(), uri)?.name ?: uri.lastPathSegment
+        _uiState.update { it.copy(outputTreeUri = uri, outputTreeLabel = label) }
     }
 
     fun updateEncoding(encoding: CueEncoding) {
@@ -268,9 +367,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startSingleSplit() {
         val album = _uiState.value.activeAlbum ?: return
+        val outputUri = _uiState.value.outputTreeUri
+            ?: _uiState.value.preferences.defaultOutputUri?.let { Uri.parse(it) }
         SplitCoordinator.enqueue(
             albums = listOf(album),
-            outputUri = _uiState.value.outputTreeUri,
+            outputUri = outputUri,
             settings = _uiState.value.settings
         )
         SplitForegroundService.start(getApplication())
@@ -280,9 +381,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun startBatchSplit() {
         val selected = _uiState.value.albums.filter { it.selectedForBatch }
         if (selected.isEmpty()) return
+        val outputUri = _uiState.value.outputTreeUri
+            ?: _uiState.value.preferences.defaultOutputUri?.let { Uri.parse(it) }
         SplitCoordinator.enqueue(
             albums = selected,
-            outputUri = _uiState.value.outputTreeUri,
+            outputUri = outputUri,
             settings = _uiState.value.settings
         )
         SplitForegroundService.start(getApplication())
@@ -295,14 +398,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun returnHome() {
         SplitCoordinator.reset()
-        _uiState.update {
-            MainUiState(settings = it.settings)
+        _uiState.update { state ->
+            MainUiState(
+                settings = state.preferences.toSplitSettings(),
+                preferences = state.preferences,
+                outputTreeUri = state.preferences.defaultOutputUri?.let { Uri.parse(it) },
+                outputTreeLabel = state.preferences.defaultOutputLabel
+            )
         }
     }
 
     fun navigateBack() {
         _uiState.update { state ->
             when (state.screen) {
+                AppScreen.SETTINGS -> state.copy(screen = state.previousScreen)
                 AppScreen.PREVIEW -> {
                     if (state.albums.size > 1) state.copy(screen = AppScreen.BATCH_QUEUE)
                     else state.copy(screen = AppScreen.FOLDER_SELECT)
